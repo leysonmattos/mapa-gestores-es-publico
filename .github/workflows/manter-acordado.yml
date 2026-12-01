@@ -1,0 +1,47 @@
+name: Manter o app acordado
+
+# O Streamlit Community Cloud hiberna o app que fica sem visitas. Esta tarefa
+# abre o app num navegador de verdade algumas vezes por dia, para o público
+# nunca pegar a tela de "app dormindo".
+
+on:
+  schedule:
+    # A cada 6 horas (horário UTC). O minuto 17 foge do pico da hora cheia,
+    # quando o GitHub costuma atrasar os agendamentos.
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: manter-acordado
+  cancel-in-progress: true
+
+jobs:
+  visitar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar o navegador
+        run: |
+          pip install playwright==1.65.2
+          playwright install --with-deps chromium
+
+      - name: Visitar o app
+        run: python .github/scripts/manter_acordado.py
+
+      # O GitHub desativa agendamentos de repositórios sem commits há 60 dias.
+      # Reativar o workflow pela API renova esse prazo.
+      - name: Renovar o agendamento
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/manter-acordado.yml/enable"
